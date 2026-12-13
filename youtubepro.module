@@ -1,16 +1,16 @@
 #!name=YouTube bỏ quảng cáo + PiP + phát nền
-#!desc=Chặn ads YouTube, mở PiP/phát nền, dịch lyric
+#!desc=Chặn ads YouTube, mở PiP/phát nền, dịch lyric/phụ đề
+#!system=ios
 # Bản Quyền Thuộc Về Lee Quang Thang
 
 [General]
 private-ip-answer = true
 bypass-system = true
 ipv6 = false
-prefer-ipv6 = false
 dns-server = 94.140.14.14, 94.140.15.15
 fallback-dns-server = 76.76.2.0, 76.76.10.0
 skip-proxy = 192.168.0.0/16, 10.0.0.0/8, 172.16.0.0/12, 127.0.0.0/8, localhost, *.local, captive.apple.com
-tun-excluded-routes = 10.0.0.0/8, 100.64.0.0/10, 127.0.0.0/8, 169.254.0.0/16, 172.16.0.0/12, 192.0.0.0/24, 192.0.2.0/24, 192.88.99.0/24, 192.168.0.0/16, 198.51.100.0/24, 203.0.113.0/24, 224.0.0.0/4, 255.255.255.255/32, 239.255.255.250/32
+tun-excluded-routes = 10.0.0.0/8, 100.64.0.0/10, 127.0.0.0/8, 169.254.0.0/16, 172.16.0.0/12, 192.168.0.0/24, 192.0.2.0/24, 192.88.99.0/24, 192.168.0.0/16, 198.51.100.0/24, 203.0.113.0/24, 224.0.0.0/4, 255.255.255.255/32, 239.255.255.250/32
 
 [Rule]
 RULE-SET,https://raw.githubusercontent.com/bigdargon/hostsVN/master/option/hostsVN-surge-rule.conf,REJECT
@@ -38,8 +38,8 @@ FINAL,DIRECT
 ^https?:\/\/youtubei\.googleapis\.com\/.+ad_break _ reject
 
 [Script]
-youtube.response = type=http-response,pattern=^https:\/\/youtubei\.googleapis\.com\/youtubei\/v1\/(browse|next|player|search|reel\/reel_watch_sequence|guide|account\/get_setting|get_watch),requires-body=1,max-size=-1,binary-body-mode=1,script-path=https://raw.githubusercontent.com/LeeTee0/Youtube-Premium-Ver-2/refs/heads/main/youtube.response.js,argument="{\"lyricLang\":\"vi\",\"captionLang\":\"vi\",\"blockUpload\":true,\"blockImmersive\":true,\"debug\":false}"
+youtube.response = type=http-response,pattern=^https:\/\/youtubei\.googleapis\.com\/youtubei\/v1\/(browse|next|player|search|reel\/reel_watch_sequence|guide|setting|account\/get_setting|get_watch),requires-body=1,max-size=-1,binary-body-mode=1,script-path=https://raw.githubusercontent.com/LeeTee0/Youtube-Premium-Ver-2/refs/heads/main/youtube.response.js,argument="{\"lyricLang\":\"vi\",\"captionLang\":\"vi\",\"blockUpload\":true,\"blockImmersive\":true,\"blockShorts\":false,\"debug\":false}"
 
 [MITM]
-hostname = youtubei.googleapis.com
+hostname = youtubei.googleapis.com, youtube.com, *.youtube.com, *.googlevideo.com, *.ytimg.com
 enable = true
