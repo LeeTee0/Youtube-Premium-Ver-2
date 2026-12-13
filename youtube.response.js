@@ -1,6 +1,6 @@
 /* =========================================================================
- * YouTubeAdvertiseInfo - bản đã sửa
- * Chặn quảng cáo YouTube + mở PiP/phát nền + dịch lyric
+ * YouTubeAdvertiseInfo - bản đã sửa (v1.2)
+ * Chặn quảng cáo YouTube + mở PiP/phát nền + dịch lyric/phụ đề
  * Surge / Loon / QuantumultX / Shadowrocket
  * ========================================================================= */
 
@@ -18,7 +18,8 @@ function base64Decode(str) {
   let outLen = 0, buffer = 0, state = 0;
   for (let i = 0; i < str.length; i++) {
     const ch = str.charCodeAt(i);
-    if (ch === 13 || ch === 32 || ch === 9) continue;
+    if (ch === 13 || ch === 10 || ch === 32 || ch === 9) continue;
+    if (ch === 61) continue; /* FIX: bỏ qua '=' padding */
     const code = BASE64_LOOKUP[ch & 0xff];
     if (code === -1) throw new Error("chuỗi base64 không hợp lệ.");
     switch (state) {
@@ -1143,11 +1144,12 @@ class Environment {
     this.init();
   }
 
-  static getInstance(name, type) {
+  /* FIX: truyền đúng (name, clientKey, options) */
+  static getInstance(name, type, options) {
     let key = "Surge";
     if (typeof $loon !== "undefined") key = "Loon";
     else if (typeof $task !== "undefined") key = "QuanX";
-    if (!Environment.instances[key]) Environment.instances[key] = Environment.classNames[key](name, key, type);
+    if (!Environment.instances[key]) Environment.instances[key] = Environment.classNames[key](name, key, options);
     return Environment.instances[key];
   }
 
@@ -1157,7 +1159,6 @@ class Environment {
   getFn(target, prop) { return target[prop]; }
   setFn(target, prop, value) { target[prop] = value; return true; }
 
-  /* FIX: mỗi proxy một try riêng, không bao giờ để cái này kéo cái kia chết */
   init() {
     try { if (typeof $request !== "undefined" && $request) this.request = this.createProxy($request); }
     catch (e) { this.debug(e.toString()); }
@@ -1295,7 +1296,7 @@ class LoonEnv extends SurgeEnv {
   }
 }
 
-const env = Environment.getInstance("YouTube");
+const env = Environment.getInstance("YouTube", undefined, { debug: false });
 
 /* --------------------------- TRANSLATE TOKEN --------------------------- */
 function shuffleToken(h, ops) {
@@ -1346,14 +1347,46 @@ function googleTranslateUrl(text, lang) {
   );
 }
 
+/* FIX: cắt theo dòng, không cắt giữa câu */
+function splitForTranslate(text, limit = 3800) {
+  if (text.length <= limit) return [text];
+  const parts = [];
+  let buf = "";
+  for (const line of text.split("\n")) {
+    if ((buf ? buf.length + 1 : 0) + line.length > limit) {
+      if (buf) { parts.push(buf); buf = ""; }
+    }
+    while (line.length > limit) {
+      parts.push(line.slice(0, limit));
+      buf = line.slice(limit);
+      if (!buf) break;
+    }
+    if (buf.length + line.length > limit) { parts.push(buf); buf = ""; }
+    else buf = buf ? buf + "\n" + line : line;
+  }
+  if (buf) parts.push(buf);
+  return parts;
+}
+
 /* ------------------------------ BASE CLASS ------------------------------ */
 class YouTubeAdvertiseInfo {
   constructor(msgType, name) {
-    this.version = "1.0";
+    this.version = "1.2"; /* FIX: bump để reset cache trắng/đen đã nhiễm */
     this.whiteNo = [];
     this.blackNo = [];
     this.whiteEml = [];
-    this.blackEml = ["inline_injection_entrypoint_layout.eml"];
+    this.blackEml = [
+      "inline_injection_entrypoint_layout.eml",
+      "ad_slot_renderer.eml",
+      "promoted_sparkles.eml",
+      "search_promoted_sparkles_text.eml",
+      "promoted_video.eml",
+      "compact_promoted_video.eml",
+      "brand_video_shelf.eml",
+      "video_masthead_ad_v3.eml",
+      "display_ad_renderer.eml",
+      "ad_slot_and_layout_metadata.eml",
+    ];
     this.needProcess = false;
     this.needSave = false;
     this.msgType = msgType;
@@ -1383,7 +1416,6 @@ class YouTubeAdvertiseInfo {
     });
   }
 
-  /* FIX: trả null khi không có body, entry sẽ dừng hẳn */
   fromBinary(bytes) {
     if (!(bytes instanceof Uint8Array) || !bytes.length) {
       env.log("YouTube: không lấy được binaryBody");
@@ -1423,7 +1455,6 @@ class YouTubeAdvertiseInfo {
     env.done({ bodyBytes: bytes });
   }
 
-  /* FIX: bỏ qua null/undefined khi duyệt cây */
   iterate(obj = {}, key, cb) {
     const stack = obj && typeof obj === "object" ? [obj] : [];
     while (stack.length) {
@@ -1443,17 +1474,37 @@ class YouTubeAdvertiseInfo {
     if (Array.isArray(player.adPlacements)) { player.adPlacements = []; this.needProcess = true; }
     if (Array.isArray(player.adSlots)) { player.adSlots = []; this.needProcess = true; }
 
-    /* FIX: mở PiP + phát nền (trước đây khai báo nhưng không set) */
     const ps = player.playabilityStatus;
     if (ps) {
       ps.pictureInPictureRender = ps.pictureInPictureRender || {};
-      ps.pictureInPictureRender.pictureInPictureAbility = ps.pictureInPictureRender.pictureInPictureAbility || {};
-      ps.pictureInPictureRender.pictureInPictureAbility.active = true;
+      const pip = (ps.pictureInPictureRender.pictureInPictureAbility =
+        ps.pictureInPictureRender.pictureInPictureAbility || {});
+      /* FIX: đủ cờ, không chỉ 'active' */
+      pip.active = true;
+      if (!pip.f4) pip.f4 = 1;
+      if (!pip.f6) pip.f6 = 1;
+      if (!pip.f8) pip.f8 = 1;
 
       ps.backgroundPlayerRender = ps.backgroundPlayerRender || {};
       ps.backgroundPlayerRender.backgroundAbility = ps.backgroundPlayerRender.backgroundAbility || {};
       ps.backgroundPlayerRender.backgroundAbility.active = true;
 
+      this.needProcess = true;
+    }
+
+    /* FIX: captionLang giờ thực sự được dùng */
+    this.translateCaptions(player);
+  }
+
+  translateCaptions(player) {
+    const lang = (this.argument.captionLang ?? "").trim();
+    if (!lang || lang === "off") return;
+    const tracks = player?.captions?.playerCaptionsTrackListRenderer?.captionTracks;
+    if (!Array.isArray(tracks)) return;
+    for (const t of tracks) {
+      if (typeof t.baseUrl !== "string" || !t.baseUrl) continue;
+      if (/[?&]tlang=/.test(t.baseUrl)) continue;
+      t.baseUrl += (t.baseUrl.includes("?") ? "&" : "?") + "tlang=" + encodeURIComponent(lang);
       this.needProcess = true;
     }
   }
@@ -1510,7 +1561,6 @@ class BrowseInfo extends YouTubeAdvertiseInfo {
     return isAd;
   }
 
-  /* FIX: bảng bad-char dùng đúng chỉ số cuối, không còn || m+1 */
   checkBufferIsAd(field) {
     if (!field || !field.data || field.data.length < 1000) return false;
     const data = field.data;
@@ -1561,16 +1611,18 @@ class BrowseInfo extends YouTubeAdvertiseInfo {
     });
     if (!node || !text) return this;
 
-    /* FIX: Google cắt URL ở ~5k ký tự */
-    const q = text.length > 4000 ? text.slice(0, 4000) : text;
-
     try {
-      const res = await env.fetch({ url: googleTranslateUrl(q, lang), method: "GET", headers: {} });
-      if (!res || res.status !== 200 || !res.body) { env.debug("translate failed"); return this; }
-      const parsed = JSON.parse(res.body);
-      const translated = (parsed[0] || [])
-        .map((s) => (Array.isArray(s) && typeof s[0] === "string" ? s[0] : ""))
-        .join("");
+      const chunks = splitForTranslate(text);
+      const out = [];
+      for (const chunk of chunks) {
+        const res = await env.fetch({ url: googleTranslateUrl(chunk, lang), method: "GET", headers: {} });
+        if (!res || res.status !== 200 || typeof res.body !== "string") { env.debug("translate failed"); continue; }
+        const parsed = JSON.parse(res.body);
+        out.push((parsed[0] || [])
+          .map((s) => (Array.isArray(s) && typeof s[0] === "string" ? s[0] : ""))
+          .join(""));
+      }
+      const translated = out.join("\n").trim();
       if (!translated) return this;
       node.runs = [{ text: translated }];
       this.needProcess = true;
@@ -1580,6 +1632,11 @@ class BrowseInfo extends YouTubeAdvertiseInfo {
     }
     return this;
   }
+}
+
+/* FIX: feed đề xuất + kết quả tìm kiếm dùng chung logic chặn ads */
+class FeedInfo extends BrowseInfo {
+  constructor(msgType, name) { super(msgType, name); }
 }
 
 /* -------------------------------- PLAYER -------------------------------- */
@@ -1652,8 +1709,8 @@ class ShortsInfo extends YouTubeAdvertiseInfo {
 
   if (/\/youtubei\/v1\/browse/.test(url)) handler = new BrowseInfo(Browse, "Browse");
   else if (/\/youtubei\/v1\/player/.test(url)) handler = new PlayerInfo(Player, "Player");
-  else if (/\/youtubei\/v1\/next/.test(url)) handler = new YouTubeAdvertiseInfo(Next, "Next");
-  else if (/\/youtubei\/v1\/search/.test(url)) handler = new YouTubeAdvertiseInfo(Search, "Search");
+  else if (/\/youtubei\/v1\/next/.test(url)) handler = new FeedInfo(Next, "Next");
+  else if (/\/youtubei\/v1\/search/.test(url)) handler = new FeedInfo(Search, "Search");
   else if (/\/youtubei\/v1\/reel\/reel_watch_sequence/.test(url)) handler = new ShortsInfo(Shorts, "Shorts");
   else if (/\/youtubei\/v1\/guide/.test(url)) handler = new GuideInfo(Guide, "Guide");
   else if (/\/youtubei\/v1\/(account\/get_setting|setting)/.test(url)) handler = new SettingInfo(Setting, "Setting");
